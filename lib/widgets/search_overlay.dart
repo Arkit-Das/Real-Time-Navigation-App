@@ -1,36 +1,51 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/ai_routing.dart';
 
 class SearchOverlay extends StatefulWidget {
   final Function(double lat, double lon) onLocationSelected;
 
-  SearchOverlay({required this.onLocationSelected});
+  const SearchOverlay({super.key, required this.onLocationSelected});
 
   @override
-  _SearchOverlayState createState() => _SearchOverlayState();
+  State<SearchOverlay> createState() => _SearchOverlayState();
 }
 
 class _SearchOverlayState extends State<SearchOverlay> {
   final AIRoutingService _routingService = AIRoutingService();
   List<Map<String, dynamic>> _suggestions = [];
   final TextEditingController _controller = TextEditingController();
+  Timer? _debounce;
 
-  // This function fetches suggestions as the user types
-  void _onSearchChanged(String query) async {
-    print("Search triggered for: $query");
-    if (query.length > 2) {
-      try {
-        final results = await _routingService.getSearchSuggestions(query);
-        print("Found ${results.length} suggestions");
-        setState(() {
-          _suggestions = results;
-        });
-      } catch (e) {
-        print("Search failed: $e");
+  // THEME COLORS (Matching MapScreen)
+  static const Color primaryBrown = Color(0xFF5D4037);
+  static const Color accentTan = Color(0xFFD7CCC8);
+  static const Color softBackground = Color(0xFFFAF8F6);
+
+  void _onSearchChanged(String query) {
+    if (_debounce?.isActive ?? false) _debounce!.cancel();
+
+    _debounce = Timer(const Duration(milliseconds: 500), () async {
+      if (query.length > 2) {
+        try {
+          final results = await _routingService.getSearchSuggestions(query);
+          setState(() {
+            _suggestions = List<Map<String, dynamic>>.from(results);
+          });
+        } catch (e) {
+          debugPrint("Search failed: $e");
+        }
+      } else {
+        setState(() => _suggestions = []);
       }
-    } else {
-      setState(() => _suggestions = []);
-    }
+    });
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
   }
 
   @override
@@ -38,62 +53,99 @@ class _SearchOverlayState extends State<SearchOverlay> {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        // THE SEARCH BAR
+        // 1. THE SEARCH BAR (Premium Brown Design)
         Container(
-          padding: EdgeInsets.symmetric(horizontal: 15),
+          padding: const EdgeInsets.symmetric(horizontal: 20),
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(30),
-            boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 8)],
+            color: softBackground,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: accentTan, width: 1.5),
+            boxShadow: [
+              BoxShadow(
+                color: primaryBrown.withOpacity(0.1),
+                blurRadius: 15,
+                offset: const Offset(0, 8),
+              )
+            ],
           ),
           child: TextField(
             controller: _controller,
             onChanged: _onSearchChanged,
-            decoration: InputDecoration(
-              hintText: "Where to?",
-              icon: Icon(Icons.search, color: Colors.blueAccent),
+            style: const TextStyle(color: primaryBrown, fontWeight: FontWeight.w600),
+            decoration: const InputDecoration(
+              hintText: "Discover your destination...",
+              hintStyle: TextStyle(color: Colors.grey, fontWeight: FontWeight.w400),
+              icon: Icon(Icons.search_rounded, color: primaryBrown),
               border: InputBorder.none,
             ),
           ),
         ),
 
-        // THE SUGGESTIONS LIST (Only shows when typing)
+        // 2. THE SUGGESTIONS LIST (Earthy Aesthetic)
         if (_suggestions.isNotEmpty)
           Container(
-            margin: EdgeInsets.only(top: 8),
-            constraints: BoxConstraints(maxHeight: 250),
+            margin: const Offset(0, 10).distance > 0 ? const EdgeInsets.only(top: 12) : EdgeInsets.zero,
+            constraints: const BoxConstraints(maxHeight: 300),
             decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(15),
-              boxShadow: [BoxShadow(color: Colors.black12, blurRadius: 5)],
+              color: softBackground,
+              borderRadius: BorderRadius.circular(22),
+              border: Border.all(color: accentTan, width: 1),
+              boxShadow: [
+                BoxShadow(
+                  color: primaryBrown.withOpacity(0.12),
+                  blurRadius: 20,
+                  offset: const Offset(0, 10),
+                )
+              ],
             ),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: _suggestions.length,
-              itemBuilder: (context, index) {
-                final place = _suggestions[index];
-                return ListTile(
-                  leading: Icon(Icons.location_on, color: Colors.grey),
-                  title: Text(
-                    place['display_name'] ?? "Unknown Place",
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                  onTap: () {
-                    // Send the coordinates back to map_screen.dart
-                    widget.onLocationSelected(
-                      double.parse(place['lat']),
-                      double.parse(place['lon']),
-                    );
-                    // Clear search
-                    setState(() {
-                      _suggestions = [];
-                      _controller.clear();
-                    });
-                    FocusScope.of(context).unfocus(); // Hide keyboard
-                  },
-                );
-              },
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(22),
+              child: ListView.separated(
+                shrinkWrap: true,
+                padding: EdgeInsets.zero,
+                itemCount: _suggestions.length,
+                separatorBuilder: (context, index) => Divider(color: accentTan.withOpacity(0.5), height: 1),
+                itemBuilder: (context, index) {
+                  final place = _suggestions[index];
+                  String displayName = place['display_name'] ?? "Unknown Place";
+                  List<String> parts = displayName.split(',');
+                  String mainTitle = parts[0];
+                  String subTitle = parts.length > 1 ? parts.skip(1).join(',').trim() : "";
+
+                  return ListTile(
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+                    leading: const CircleAvatar(
+                      backgroundColor: accentTan,
+                      child: Icon(Icons.place_outlined, color: primaryBrown, size: 20),
+                    ),
+                    title: Text(
+                      mainTitle,
+                      style: const TextStyle(color: primaryBrown, fontWeight: FontWeight.bold),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    subtitle: subTitle.isNotEmpty
+                        ? Text(
+                      subTitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: primaryBrown.withOpacity(0.6), fontSize: 12),
+                    )
+                        : null,
+                    onTap: () {
+                      double lat = double.parse(place['lat'].toString());
+                      double lon = double.parse(place['lon'].toString());
+                      widget.onLocationSelected(lat, lon);
+
+                      setState(() {
+                        _suggestions = [];
+                        _controller.text = mainTitle;
+                      });
+                      FocusScope.of(context).unfocus();
+                    },
+                  );
+                },
+              ),
             ),
           ),
       ],
