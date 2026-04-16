@@ -6,6 +6,7 @@ import 'package:speech_to_text/speech_to_text.dart';
 
 import 'package:navigate/app/navigation_state.dart';
 import 'package:navigate/model/navigation_models.dart';
+import 'package:navigate/services/backend_api_service.dart';
 import 'package:navigate/services/assistant_service.dart';
 import 'package:navigate/services/map_service.dart';
 import 'package:navigate/services/routing_service.dart';
@@ -30,6 +31,7 @@ class NavigationController extends ChangeNotifier {
   final AssistantService _assistantService;
   final SavedLocationsService _savedLocationsService;
   final SpeechToText _speechToText;
+  final BackendApiService _backendApiService = BackendApiService.instance;
 
   NavigationFlowState _state = NavigationFlowState.idle;
   NavigationSession? _session;
@@ -40,7 +42,12 @@ class NavigationController extends ChangeNotifier {
   bool _isProcessing = false;
   bool _isSearching = false;
   bool _isFetchingSaved = false;
+  bool _backendConnected = false;
+  bool _isCheckingBackend = false;
+  double? _currentLat;
+  double? _currentLng;
   Timer? _navigationTimer;
+  Timer? _backendHealthTimer;
   List<SavedLocationModel> _savedLocations = const [];
   final List<String> _recentSearches = [];
 
@@ -53,6 +60,7 @@ class NavigationController extends ChangeNotifier {
   bool get isProcessing => _isProcessing;
   bool get isSearching => _isSearching;
   bool get isFetchingSaved => _isFetchingSaved;
+  bool get backendConnected => _backendConnected;
   List<SavedLocationModel> get savedLocations => _savedLocations;
   List<String> get recentSearches => List.unmodifiable(_recentSearches);
 
@@ -76,12 +84,43 @@ class NavigationController extends ChangeNotifier {
   Future<void> initialize() async {
     _sourceLabel = await _resolveCurrentLocationLabel();
     await _prepareSpeech();
+    await _refreshBackendConnectivity(silent: true);
     await loadSavedLocations(silent: true);
     _session = NavigationSession(
       id: DateTime.now().millisecondsSinceEpoch.toString(),
       source: _sourceLabel.isEmpty ? 'Current location' : _sourceLabel,
     );
+    _startBackendHealthTicker();
     _emit(NavigationFlowState.idle);
+  }
+
+  Future<void> _refreshBackendConnectivity({bool silent = false}) async {
+    if (_isCheckingBackend) {
+      return;
+    }
+
+    _isCheckingBackend = true;
+    try {
+      final connected = await _backendApiService.pingHealth();
+      if (connected != _backendConnected) {
+        _backendConnected = connected;
+        debugPrint(
+          'Backend connectivity changed: ${_backendConnected ? 'connected' : 'offline'}',
+        );
+        if (!silent) {
+          notifyListeners();
+        }
+      }
+    } finally {
+      _isCheckingBackend = false;
+    }
+  }
+
+  void _startBackendHealthTicker() {
+    _backendHealthTimer?.cancel();
+    _backendHealthTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      _refreshBackendConnectivity();
+    });
   }
 
   Future<String> _resolveCurrentLocationLabel() async {
@@ -102,11 +141,15 @@ class NavigationController extends ChangeNotifier {
       }
 
       final position = await Geolocator.getCurrentPosition();
+      _currentLat = position.latitude;
+      _currentLng = position.longitude;
       return await _mapService.reverseGeocode(
         position.latitude,
         position.longitude,
       );
     } catch (_) {
+      _currentLat = null;
+      _currentLng = null;
       return 'Current location';
     }
   }
@@ -178,7 +221,7 @@ class NavigationController extends ChangeNotifier {
       }
 
       final routePlan = await _routingService.planRoute(
-        source: _session!.source,
+        source: _resolveSourceForRouting(_session!.source),
         destination: place.formattedAddress,
         stops: const [],
         optimize: true,
@@ -257,7 +300,7 @@ class NavigationController extends ChangeNotifier {
 
       final destination = assistantPlan.destination;
       final source = assistantPlan.origin == 'current_location'
-          ? _session!.source
+          ? _resolveSourceForRouting(_session!.source)
           : assistantPlan.origin;
       final stops = assistantPlan.waypoints.map((w) => w.name).toList();
 
@@ -303,7 +346,7 @@ class NavigationController extends ChangeNotifier {
 
     try {
       final routePlan = await _routingService.planRoute(
-        source: source,
+        source: _resolveSourceForRouting(source),
         destination: destination,
         stops: stops,
         optimize: optimize,
@@ -420,11 +463,25 @@ class NavigationController extends ChangeNotifier {
     );
 
     await planFromRouteForm(
-      source: _session!.source,
+      source: _resolveSourceForRouting(_session!.source),
       destination: location.name,
       stops: const [],
       optimize: true,
     );
+  }
+
+  String _resolveSourceForRouting(String source) {
+    final normalized = source.trim().toLowerCase();
+    final sourceLabel = _sourceLabel.trim().toLowerCase();
+    final looksLikeCurrent =
+        normalized.isEmpty ||
+        normalized == 'current location' ||
+        normalized == sourceLabel;
+
+    if (looksLikeCurrent && _currentLat != null && _currentLng != null) {
+      return '${_currentLat!.toStringAsFixed(6)},${_currentLng!.toStringAsFixed(6)}';
+    }
+    return source;
   }
 
   void selectRouteOption(int index) {
@@ -493,6 +550,7 @@ class NavigationController extends ChangeNotifier {
   @override
   void dispose() {
     _navigationTimer?.cancel();
+    _backendHealthTimer?.cancel();
     super.dispose();
   }
 }

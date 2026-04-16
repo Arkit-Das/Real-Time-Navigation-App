@@ -52,7 +52,7 @@ class _HomeScreenState extends State<HomeScreen> {
     if (!mounted) {
       return;
     }
-    context.go('/map');
+    context.push('/map');
   }
 
   void _onSearchChanged(String value) {
@@ -92,8 +92,48 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text('Navigate AI'),
         actions: [
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+              decoration: BoxDecoration(
+                color: controller.backendConnected
+                    ? const Color(0xFFEAF7EF)
+                    : const Color(0xFFFFF0F0),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: controller.backendConnected
+                      ? const Color(0xFF8ED3A6)
+                      : const Color(0xFFF1A4A4),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    Icons.circle,
+                    size: 8,
+                    color: controller.backendConnected
+                        ? const Color(0xFF2E7D32)
+                        : const Color(0xFFC62828),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    controller.backendConnected
+                        ? 'Backend Connected'
+                        : 'Backend Offline',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
           IconButton(
-            onPressed: () => context.go('/saved'),
+            onPressed: () => context.push('/saved'),
             icon: const Icon(Icons.bookmark_outline),
             tooltip: 'Saved locations',
           ),
@@ -128,7 +168,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     ),
                   ),
                   IconButton(
-                    onPressed: () => context.go('/voice'),
+                    onPressed: () => context.push('/voice'),
                     icon: const Icon(Icons.mic),
                   ),
                   IconButton(
@@ -206,22 +246,22 @@ class _HomeScreenState extends State<HomeScreen> {
               runSpacing: 10,
               children: [
                 FilledButton.icon(
-                  onPressed: () => context.go('/map'),
+                  onPressed: () => context.push('/map'),
                   icon: const Icon(Icons.map_outlined),
                   label: const Text('Open Map'),
                 ),
                 FilledButton.icon(
-                  onPressed: () => context.go('/voice'),
+                  onPressed: () => context.push('/voice'),
                   icon: const Icon(Icons.mic_none),
                   label: const Text('Voice Input'),
                 ),
                 FilledButton.icon(
-                  onPressed: () => context.go('/saved'),
+                  onPressed: () => context.push('/saved'),
                   icon: const Icon(Icons.bookmark_outline),
                   label: const Text('Saved Places'),
                 ),
                 FilledButton.icon(
-                  onPressed: () => context.go('/preview'),
+                  onPressed: () => context.push('/preview'),
                   icon: const Icon(Icons.route_outlined),
                   label: const Text('Route Preview'),
                 ),

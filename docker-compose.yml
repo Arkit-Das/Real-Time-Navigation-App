@@ -1,0 +1,92 @@
+# =======================
+# RTNAi Docker Compose
+# =======================
+# Services: Backend API, PostgreSQL/PostGIS, Redis
+
+version: '3.8'
+
+services:
+  # -----------------------
+  # Flask Backend API
+  # -----------------------
+  backend:
+    build:
+      context: ./backend/api-server
+      dockerfile: Dockerfile
+    container_name: rtnai-backend
+    ports:
+      - "5000:5000"
+    environment:
+      - FLASK_ENV=development
+      - FLASK_DEBUG=1
+      - DATABASE_URL=postgresql://rtnai_user:rtnai_password@postgres:5432/rtnai_db
+      - REDIS_URL=redis://redis:6379/0
+      - GEMINI_API_KEY=${GEMINI_API_KEY}
+      - SECRET_KEY=${SECRET_KEY:-dev-secret-key}
+    volumes:
+      - ./backend:/app/backend
+      - ./osm-data:/app/osm-data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - rtnai-network
+    restart: unless-stopped
+
+  # -----------------------
+  # PostgreSQL with PostGIS
+  # -----------------------
+  postgres:
+    image: postgis/postgis:14-3.3
+    container_name: rtnai-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_USER=rtnai_user
+      - POSTGRES_PASSWORD=rtnai_password
+      - POSTGRES_DB=rtnai_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./database/seed_data.sql:/docker-entrypoint-initdb.d/02-seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rtnai_user -d rtnai_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - rtnai-network
+    restart: unless-stopped
+
+  # -----------------------
+  # Redis Cache
+  # -----------------------
+  redis:
+    image: redis:7-alpine
+    container_name: rtnai-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    networks:
+      - rtnai-network
+    restart: unless-stopped
+
+# -----------------------
+# Volumes
+# -----------------------
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+# -----------------------
+# Networks
+# -----------------------
+networks:
+  rtnai-network:
+    driver: bridge

@@ -46,3 +46,8 @@ app.*.map.json
 
 Local Secrets
 .env
+
+# Python/Node local artifacts (root-integrated backend/frontend)
+.venv/
+frontend/node_modules/
+frontend/dist/

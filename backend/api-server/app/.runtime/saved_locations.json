@@ -1,0 +1,18 @@
+[
+  {
+    "id": "99ac46c51af942a996a3197cc6cf7c93",
+    "name": "Home",
+    "lat": 21.01,
+    "lng": 75.56,
+    "category": "Favorite",
+    "created_at": "2026-04-16T17:24:53.549512Z"
+  },
+  {
+    "id": "f7f3c2dc1c1a4bb99b2f93756633141e",
+    "name": "Mumbai, Mumbai Suburban District, Maharashtra, 400051, India",
+    "lat": 19.054999,
+    "lng": 72.8692035,
+    "category": "Favorite",
+    "created_at": "2026-04-16T19:37:11.809921Z"
+  }
+]

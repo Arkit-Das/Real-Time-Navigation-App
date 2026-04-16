@@ -333,7 +333,7 @@ class _MapScreenState extends State<MapScreen> {
                         icon: const Icon(Icons.arrow_forward),
                       ),
                       IconButton(
-                        onPressed: () => context.go('/voice'),
+                        onPressed: () => context.push('/voice'),
                         icon: const Icon(Icons.mic),
                       ),
                     ],
@@ -410,6 +410,49 @@ class _MapScreenState extends State<MapScreen> {
                           .toList(),
                     ),
                   ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: widget.controller.backendConnected
+                          ? Colors.white.withValues(alpha: 0.92)
+                          : const Color(0xFFFFF0F0).withValues(alpha: 0.92),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: widget.controller.backendConnected
+                            ? const Color(0xFFA8DAB7)
+                            : const Color(0xFFF1A4A4),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.circle,
+                          size: 8,
+                          color: widget.controller.backendConnected
+                              ? const Color(0xFF2E7D32)
+                              : const Color(0xFFC62828),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          widget.controller.backendConnected
+                              ? 'Backend Connected'
+                              : 'Backend Offline',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
@@ -472,13 +515,13 @@ class _MapScreenState extends State<MapScreen> {
                       ),
                       const SizedBox(height: 8),
                       ElevatedButton.icon(
-                        onPressed: () => context.go('/preview'),
+                        onPressed: () => context.push('/preview'),
                         icon: const Icon(Icons.directions),
                         label: const Text('Open route preview'),
                       ),
                       const SizedBox(height: 8),
                       ElevatedButton.icon(
-                        onPressed: () => context.go('/navigation'),
+                        onPressed: () => context.push('/navigation'),
                         icon: const Icon(Icons.navigation),
                         label: const Text('Start navigation'),
                       ),
@@ -510,17 +553,17 @@ class _MapScreenState extends State<MapScreen> {
                   _buildBottomActionItem(
                     icon: Icons.mic_none_rounded,
                     label: 'Voice',
-                    onTap: () => context.go('/voice'),
+                    onTap: () => context.push('/voice'),
                   ),
                   _buildBottomActionItem(
                     icon: Icons.alt_route_rounded,
                     label: 'Routes',
-                    onTap: () => context.go('/preview'),
+                    onTap: () => context.push('/preview'),
                   ),
                   _buildBottomActionItem(
                     icon: Icons.bookmark_border_rounded,
                     label: 'Saved',
-                    onTap: () => context.go('/saved'),
+                    onTap: () => context.push('/saved'),
                   ),
                 ],
               ),

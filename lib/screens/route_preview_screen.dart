@@ -23,7 +23,7 @@ class RoutePreviewScreen extends StatelessWidget {
         title: const Text('Route Preview'),
         actions: [
           IconButton(
-            onPressed: () => context.go('/navigation'),
+            onPressed: () => context.push('/navigation'),
             icon: const Icon(Icons.navigation),
           ),
         ],
@@ -72,7 +72,7 @@ class RoutePreviewScreen extends StatelessWidget {
                           child: ElevatedButton(
                             onPressed: () {
                               controller.selectRouteOption(index);
-                              context.go('/navigation');
+                              context.push('/navigation');
                             },
                             child: const Text('Use this route'),
                           ),
@@ -86,7 +86,7 @@ class RoutePreviewScreen extends StatelessWidget {
           }),
           const SizedBox(height: 12),
           ElevatedButton.icon(
-            onPressed: () => context.go('/map'),
+            onPressed: () => context.pop(),
             icon: const Icon(Icons.map),
             label: const Text('Back to map'),
           ),

@@ -178,7 +178,7 @@ class _VoiceAssistantScreenState extends State<VoiceAssistantScreen> {
       await widget.controller.submitVoiceRecognition(_partialText, _confidence);
       if (!mounted) return;
       if (widget.controller.state == NavigationFlowState.routeReady) {
-        context.go('/map');
+        context.pushReplacement('/map');
       }
     } finally {
       _isStopping = false;
@@ -296,7 +296,7 @@ class _VoiceAssistantScreenState extends State<VoiceAssistantScreen> {
               ),
               const SizedBox(height: 12),
               TextButton(
-                onPressed: () => context.go('/map'),
+                onPressed: () => context.pushReplacement('/map'),
                 child: const Text(
                   'Skip to map view',
                   style: TextStyle(color: Colors.white),

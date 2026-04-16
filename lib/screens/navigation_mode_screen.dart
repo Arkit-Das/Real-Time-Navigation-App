@@ -27,7 +27,7 @@ class NavigationModeScreen extends StatelessWidget {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => context.go('/map'),
+                    onPressed: () => context.pop(),
                     icon: const Icon(Icons.close, color: Colors.white),
                   ),
                   const Spacer(),

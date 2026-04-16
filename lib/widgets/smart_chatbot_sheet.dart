@@ -112,7 +112,7 @@ class _SmartChatbotSheetState extends State<SmartChatbotSheet> {
     if (!mounted) {
       return;
     }
-    context.go('/map');
+    context.pop();
   }
 
   Future<void> _savePlace(SmartChatbotPlaceModel place) async {

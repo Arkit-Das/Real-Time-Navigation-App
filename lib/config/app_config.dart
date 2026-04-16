@@ -2,7 +2,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class AppConfig {
   static String get backendBaseUrl =>
-      dotenv.env['BACKEND_BASE_URL'] ?? 'http://10.0.2.2:8000';
+      dotenv.env['BACKEND_BASE_URL'] ?? 'http://10.0.2.2:5000';
 
   static String get maptilerKey => dotenv.env['MAPTILER_KEY'] ?? '';
 

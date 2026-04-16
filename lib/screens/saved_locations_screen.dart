@@ -63,7 +63,7 @@ class _SavedLocationsScreenState extends State<SavedLocationsScreen> {
         title: const Text('Saved Locations'),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () => context.go('/'),
+          onPressed: () => context.pop(),
         ),
       ),
       body: widget.controller.isFetchingSaved
@@ -92,7 +92,7 @@ class _SavedLocationsScreenState extends State<SavedLocationsScreen> {
                     if (!mounted) {
                       return;
                     }
-                    GoRouter.of(this.context).go('/map');
+                    context.pushReplacement('/map');
                   },
                   trailing: PopupMenuButton<String>(
                     onSelected: (action) async {
