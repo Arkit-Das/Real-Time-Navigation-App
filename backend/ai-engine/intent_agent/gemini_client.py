@@ -32,7 +32,7 @@ class GeminiClient:
     def __init__(
         self,
         api_key: Optional[str] = None,
-        model_name: str = "gemini-1.5-flash",
+        model_name: Optional[str] = None,
     ):
         """
         Initialize Gemini client.
@@ -41,9 +41,10 @@ class GeminiClient:
             api_key: Google API key (defaults to GOOGLE_API_KEY env var)
             model_name: Gemini model to use
         """
-        self.api_key = api_key or os.environ.get("GOOGLE_API_KEY")
-        self.model_name = model_name
+        self.api_key = api_key or os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+        self.model_name = model_name or os.environ.get("GEMINI_MODEL") or "gemini-1.5-flash"
         self._model = None
+        self._resolved_model = False
         
         if not self.api_key:
             print("Warning: GOOGLE_API_KEY not set. Using mock responses.")
@@ -84,8 +85,9 @@ class GeminiClient:
                 if config.stop_sequences:
                     generation_config['stop_sequences'] = config.stop_sequences
             
+            model_name = self._resolve_model_name(genai)
             model = genai.GenerativeModel(
-                self.model_name,
+                model_name,
                 system_instruction=system_instruction,
             )
             
@@ -176,8 +178,9 @@ Respond with valid JSON only, no additional text."""
             
             genai.configure(api_key=self.api_key)
             
+            model_name = self._resolve_model_name(genai)
             model = genai.GenerativeModel(
-                self.model_name,
+                model_name,
                 system_instruction=system_instruction,
             )
             
@@ -236,6 +239,42 @@ Respond with valid JSON only, no additional text."""
             "response": "Mock response for testing",
             "note": "Set GOOGLE_API_KEY for real responses",
         })
+
+    def _resolve_model_name(self, genai) -> str:
+        """Pick a working Gemini model name if the configured one is unavailable."""
+        if self._resolved_model:
+            return self.model_name
+
+        self._resolved_model = True
+        preferred = self.model_name
+
+        try:
+            models = list(genai.list_models())
+            # Normalize model names and choose a candidate with generateContent support.
+            candidates = []
+            for model in models:
+                name = getattr(model, "name", "") or ""
+                methods = getattr(model, "supported_generation_methods", []) or []
+                if "generateContent" not in methods:
+                    continue
+                short = name.split("/")[-1] if "/" in name else name
+                if short:
+                    candidates.append(short)
+
+            if preferred in candidates:
+                return preferred
+
+            for label in ("gemini-1.5-flash", "gemini-1.5-flash-latest", "gemini-1.5-pro", "gemini-1.0-pro"):
+                if label in candidates:
+                    self.model_name = label
+                    return self.model_name
+
+            if candidates:
+                self.model_name = candidates[0]
+        except Exception:
+            pass
+
+        return self.model_name
     
     def count_tokens(self, text: str) -> int:
         """

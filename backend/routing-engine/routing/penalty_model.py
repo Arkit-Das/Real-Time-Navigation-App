@@ -186,10 +186,10 @@ class PenaltyModel:
         
         # Time of day penalty
         if self.configs[PenaltyType.TIME_OF_DAY].enabled:
-            time_mult = self._compute_time_penalty(
-                edge_data,
-                context.get('time_of_day', datetime.now().hour),
-            )
+            time_of_day = context.get('time_of_day')
+            if time_of_day is None:
+                time_of_day = 0
+            time_mult = self._compute_time_penalty(edge_data, time_of_day)
             if time_mult != 1.0:
                 components[PenaltyType.TIME_OF_DAY] = time_mult
                 total_multiplier *= time_mult
@@ -235,6 +235,7 @@ class PenaltyModel:
         self,
         edge_data: Dict,
         hour: Optional[int] = None,
+        traffic_calibration: float = 1.0,
     ) -> float:
         """
         Compute time-aware penalty factor for an edge.
@@ -243,7 +244,7 @@ class PenaltyModel:
             T_fluid = T_base * P_t
         where P_t changes by road type and hour of day.
         """
-        active_hour = datetime.now().hour if hour is None else int(hour) % 24
+        active_hour = int(hour) % 24 if hour is not None else 0
         road_type = edge_data.get('highway', 'unclassified')
 
         if isinstance(road_type, list):
@@ -256,27 +257,67 @@ class PenaltyModel:
         else:
             profile = self._temporal_profiles['off_peak']
 
-        penalty = float(profile.get(road_type, profile['unclassified']))
+        road_penalty = float(profile.get(road_type, profile['unclassified']))
+
+        calibration = 0.5 + (0.5 * max(0.5, min(3.0, traffic_calibration)))
+        road_penalty = road_penalty * calibration
+
+        condition = self._compute_condition_factor(edge_data)
+        road_penalty = road_penalty * condition
 
         # Light topology-aware adjustments to discourage unstable transitions.
         if edge_data.get('bridge') in {'yes', True}:
-            penalty *= 1.05
+            road_penalty *= 1.05
         if edge_data.get('junction') == 'roundabout':
-            penalty *= 1.08
+            road_penalty *= 1.08
 
-        speed_kmh = self._parse_speed_kmh(
-            edge_data.get('maxspeed'),
-            default_kmh=40.0,
-        )
-        if speed_kmh < 30 and penalty > 1.0:
-            penalty *= 1.05
+        return max(0.60, min(5.0, road_penalty))
 
-        return max(0.60, min(3.50, penalty))
+    def _compute_condition_factor(self, edge_data: Dict) -> float:
+        surface_map = {
+            'asphalt': 1.0,
+            'concrete': 1.05,
+            'paved': 1.05,
+            'unpaved': 1.4,
+            'gravel': 1.35,
+            'dirt': 1.7,
+            'mud': 2.0,
+            'compacted': 1.2,
+            'fine_gravel': 1.25,
+        }
+        smoothness_map = {
+            'excellent': 0.95,
+            'good': 1.0,
+            'intermediate': 1.1,
+            'bad': 1.25,
+            'very_bad': 1.5,
+            'horrible': 1.8,
+        }
+        surface = edge_data.get('surface', None)
+        smoothness = edge_data.get('smoothness', None)
+
+        # Default 1.1 instead of 1.0 because Indian roads frequently have
+        # undocumented surface issues not captured in OSM tags.
+        # Change to 1.0 for better-mapped regions.
+        factor = surface_map.get(surface, 1.1)
+        factor *= smoothness_map.get(smoothness, 1.0)
+
+        lanes = edge_data.get('lanes', 1)
+        try:
+            lanes = int(lanes) if not isinstance(lanes, list) else int(lanes[0])
+        except (ValueError, TypeError):
+            lanes = 1
+        road_type = edge_data.get('highway', '')
+        if lanes >= 3 and road_type in ('primary', 'trunk', 'motorway'):
+            factor *= 0.9
+
+        return round(max(0.8, min(2.5, factor)), 3)
 
     def estimate_travel_time_seconds(
         self,
         edge_data: Dict,
         hour: Optional[int] = None,
+        traffic_calibration: float = 1.0,
         default_speed_kmh: float = 40.0,
     ) -> float:
         """Estimate edge travel time after applying temporal penalties."""
@@ -287,7 +328,11 @@ class PenaltyModel:
         )
         speed_mps = max(speed_kmh * 1000 / 3600, 0.1)
         base_time_s = distance_m / speed_mps
-        return base_time_s * self.temporal_penalty_factor(edge_data, hour=hour)
+        return base_time_s * self.temporal_penalty_factor(
+            edge_data,
+            hour=hour,
+            traffic_calibration=traffic_calibration,
+        )
     
     def set_penalty_weight(
         self,

@@ -2,8 +2,11 @@ from __future__ import annotations
 
 import re
 from typing import Any
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from app.runtime_control import ensure_backend_paths, get_runtime_tuning
+from app.services.geocoding_service import GeocodingService
+from app.services.mobile_route_planning_service import MobileRoutePlanningService
 from app.utils.logger import get_logger
 
 ensure_backend_paths()
@@ -21,6 +24,8 @@ class MobileAssistantService:
 
     def __init__(self) -> None:
         self._agent = None
+        self._geocoding = GeocodingService()
+        self._route_planner = MobileRoutePlanningService()
 
         tuning = get_runtime_tuning()
         if NavigationIntentAgent is not None:
@@ -29,45 +34,109 @@ class MobileAssistantService:
                 fallback_to_rules=tuning.ai_fallback_to_rules,
             )
 
-    def build_plan(self, user_input: str, source: str) -> dict[str, Any]:
+    def build_plan(
+        self,
+        user_input: str,
+        source: str,
+        origin_display: str | None = None,
+    ) -> dict[str, Any]:
         parsed = self._parse(user_input)
 
-        origin = parsed.get("origin") or source or "current_location"
-        destination = parsed.get("destination") or self._infer_destination(user_input) or source
-        waypoint_names = parsed.get("waypoints", [])
-        preferences = parsed.get("preferences", {})
+        routing_source = (source or "").strip()
+        display_origin = (origin_display or "").strip() or routing_source
 
-        waypoints_payload = [
-            {
-                "name": name,
-                "type": "custom",
-                "priority": idx + 1,
-            }
-            for idx, name in enumerate(waypoint_names)
-        ]
+        waypoints_raw = parsed.get("waypoints", [])
+        stops: list[str | None] = []
+        category_waypoints: list[tuple[int, str]] = []
 
-        constraints = {
-            "avoid_traffic": bool(preferences.get("avoid_traffic", False)),
-            "avoid_toll": bool(preferences.get("avoid_tolls", False)),
-            "avoid_construction": False,
-            "fastest_route": preferences.get("route_type", "fastest") == "fastest",
-        }
+        for idx, wp in enumerate(waypoints_raw):
+            wp_text = wp if isinstance(wp, str) else wp.get("text", "")
+            wp_resolve = wp.get("resolve_type", "geocode") if isinstance(wp, dict) else "geocode"
+            wp_type = wp.get("place_type", "") if isinstance(wp, dict) else ""
+
+            if wp_text.lower().strip() in GeocodingService.PLACE_CATEGORIES:
+                wp_resolve = "nearby_search"
+                wp_type = wp_text.lower().strip()
+
+            if wp_resolve == "nearby_search" and wp_type:
+                category_waypoints.append((idx, wp_type))
+                stops.append(None)
+            else:
+                stops.append(wp_text)
+
+        anchor = self._anchor_latlon(routing_source)
+        clat, clon = anchor if anchor else (None, None)
+
+        if category_waypoints and clat is not None and clon is not None:
+            with ThreadPoolExecutor(max_workers=4) as executor:
+                futures = {
+                    executor.submit(self._geocoding.search_nearby, clat, clon, wp_type, 1500): idx
+                    for idx, wp_type in category_waypoints
+                }
+                for future in as_completed(futures):
+                    idx = futures[future]
+                    try:
+                        nearby = future.result()
+                    except Exception as exc:
+                        logger.warning(f"Nearby search for waypoint failed: {exc}")
+                        continue
+                    if nearby:
+                        best = nearby[0]
+                        stops[idx] = f"{best['lat']},{best['lon']}"
+                    else:
+                        wp_type = dict(category_waypoints).get(idx, "")
+                        logger.warning(f"No nearby {wp_type} found within 1500m")
+
+        stops = [item for item in stops if item]
+
+        dest_raw = parsed.get("destination", "")
+        dest_resolve = parsed.get("destination_resolve_type", "geocode")
+
+        if dest_raw.lower().strip() in GeocodingService.PLACE_CATEGORIES:
+            dest_resolve = "nearby_search"
+
+        destination = dest_raw
+
+        if dest_resolve == "nearby_search":
+            dest_type = parsed.get("destination_place_type", dest_raw.lower().strip())
+            try:
+                if clat is None or clon is None:
+                    raise ValueError("No anchor coordinates for destination nearby search")
+                nearby = self._geocoding.search_nearby(clat, clon, dest_type, radius_m=2000)
+                if nearby:
+                    best = nearby[0]
+                    destination = f"{best['lat']},{best['lon']}"
+            except Exception as exc:
+                logger.warning(f"Destination nearby search failed: {exc}")
 
         intent_summary = (
-            f"Route from {origin} to {destination}"
-            + (f" with stops: {', '.join(waypoint_names)}." if waypoint_names else ".")
+            f"Route from current location to {dest_raw}"
+            + (
+                f" via {', '.join([w.get('text','') if isinstance(w,dict) else w for w in waypoints_raw])}."
+                if waypoints_raw
+                else "."
+            )
         )
+
+        try:
+            route_result = self._route_planner.plan_route(
+                source=routing_source,
+                destination=destination,
+                stops=stops,
+                optimize=True,
+                alternatives=True,
+            )
+        except Exception as exc:
+            logger.error(f"Route planning in assistant failed: {exc}")
+            route_result = {"options": [], "ordered_stops": []}
 
         return {
             "module": "navigation_assistant",
             "intent_summary": intent_summary,
-            "origin": origin,
+            "origin": display_origin,
             "destination": destination,
-            "waypoints": waypoints_payload,
-            "constraints": constraints,
-            "route_strategy": "stop_optimized",
-            "final_route_order": [origin, *waypoint_names, destination],
-            "assistant_notes": "Mission parsed and converted to an ordered route plan.",
+            "waypoints": [w.get("text", "") if isinstance(w, dict) else w for w in waypoints_raw],
+            "route": route_result,
             "ui_action": {
                 "screen": "map_screen",
                 "draw_route": True,
@@ -137,12 +206,37 @@ class MobileAssistantService:
             },
         }
 
+    @staticmethod
+    def _latlon_from_string(value: str) -> tuple[float, float] | None:
+        m = re.match(
+            r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$",
+            (value or "").strip(),
+        )
+        if not m:
+            return None
+        return float(m.group(1)), float(m.group(2))
+
+    def _anchor_latlon(self, routing_source: str) -> tuple[float, float] | None:
+        direct = self._latlon_from_string(routing_source)
+        if direct:
+            return direct
+        normalized = (routing_source or "").strip().lower()
+        if normalized in ("", "current_location", "current location"):
+            return None
+        geo = self._geocoding.geocode(routing_source.strip())
+        if geo:
+            return float(geo["lat"]), float(geo["lon"])
+        return None
+
     def _parse(self, text: str) -> dict[str, Any]:
         cleaned = (text or "").strip()
         if not cleaned:
             return {
                 "origin": None,
+                "origin_resolve_type": "current_location",
                 "destination": None,
+                "destination_resolve_type": "geocode",
+                "destination_place_type": "",
                 "waypoints": [],
                 "preferences": {},
             }
@@ -152,18 +246,50 @@ class MobileAssistantService:
 
         try:
             parsed = self._agent.parse(cleaned)
-            origin = self._extract_text(parsed.origin)
-            destination = self._extract_text(parsed.destination)
-            waypoints = [self._extract_text(item) for item in parsed.waypoints]
-            waypoints = [item for item in waypoints if item]
 
-            if not destination and waypoints:
-                destination = waypoints.pop(-1)
+            origin_payload = getattr(parsed, "origin", None)
+            destination_payload = getattr(parsed, "destination", None)
+            waypoints_payload = getattr(parsed, "waypoints", [])
+
+            origin = self._extract_text(origin_payload)
+            destination = self._extract_text(destination_payload)
+
+            origin_resolve = "current_location"
+            if isinstance(origin_payload, dict):
+                origin_resolve = origin_payload.get("resolve_type", "current_location")
+
+            destination_resolve = "geocode"
+            destination_place_type = ""
+            if isinstance(destination_payload, dict):
+                destination_resolve = destination_payload.get("resolve_type", "geocode")
+                destination_place_type = destination_payload.get("place_type", "")
+
+            waypoints_raw = []
+            for item in waypoints_payload:
+                wp = self._extract_text(item)
+                if isinstance(item, dict):
+                    waypoints_raw.append({
+                        "text": wp,
+                        "resolve_type": item.get("resolve_type", "geocode"),
+                        "place_type": item.get("place_type", ""),
+                        "order": item.get("order", 1),
+                    })
+                elif wp:
+                    waypoints_raw.append({"text": wp, "resolve_type": "geocode", "place_type": ""})
+
+            if not destination and waypoints_raw:
+                last = waypoints_raw.pop(-1)
+                destination = last.get("text")
+                destination_resolve = last.get("resolve_type", "geocode")
+                destination_place_type = last.get("place_type", "")
 
             return {
                 "origin": origin,
+                "origin_resolve_type": origin_resolve,
                 "destination": destination,
-                "waypoints": waypoints,
+                "destination_resolve_type": destination_resolve,
+                "destination_place_type": destination_place_type,
+                "waypoints": waypoints_raw,
                 "preferences": parsed.preferences or {},
             }
         except Exception as exc:
@@ -194,19 +320,23 @@ class MobileAssistantService:
 
         return {
             "origin": origin,
+            "origin_resolve_type": "current_location" if origin is None else "geocode",
             "destination": destination,
+            "destination_resolve_type": "geocode",
+            "destination_place_type": "",
             "waypoints": waypoints,
             "preferences": preferences,
         }
 
-    def _extract_text(self, payload: dict[str, Any] | None) -> str | None:
-        if not payload:
+    def _extract_text(self, payload) -> str | None:
+        if payload is None:
             return None
-        text = payload.get("text")
-        if text is None:
-            return None
-        value = str(text).strip()
-        return value or None
+        if isinstance(payload, str):
+            return payload.strip() or None
+        if isinstance(payload, dict):
+            text = payload.get("text") or payload.get("name") or ""
+            return str(text).strip() or None
+        return None
 
     def _infer_destination(self, text: str) -> str | None:
         match = re.search(r"\bto\s+(.+?)(?:\bvia\b|\bthrough\b|\bthen\b|$)", text, flags=re.IGNORECASE)

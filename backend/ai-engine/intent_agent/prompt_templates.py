@@ -30,55 +30,68 @@ def get_intent_prompt(
             context_str += f"User is in: {context['city']}\n"
         if context.get('time_of_day'):
             context_str += f"Current time: {context['time_of_day']}\n"
-    
-    prompt = f"""You are a navigation intent parser for a real-time navigation app called RTNAi.
-Parse the following user request and extract navigation intent information.
+
+    prompt = f"""You are a navigation intent parser for RTNAi, a real-time navigation app.
+Parse the user's request and return structured JSON.
 
 User Request: "{text}"
-
 {context_str}
 
-Extract and return a JSON object with the following structure:
+CRITICAL RULE — Place Type vs Named Place:
+Some waypoints/destinations are CATEGORY searches (a type of place near the user),
+not specific named locations. You MUST classify each location correctly.
+
+PLACE CATEGORIES (resolve_type = "nearby_search"):
+These are generic types of places, not specific named locations:
+atm, hospital, pharmacy, cafe, coffee shop, restaurant, petrol pump, fuel station,
+gas station, hotel, police station, parking, supermarket, grocery store, shopping mall,
+bank, school, college, university, bus stop, railway station (generic), temple,
+mosque, church, park, stadium, cinema, library, clinic, doctor, mechanic
+
+NAMED PLACES (resolve_type = "geocode"):
+These are specific locations with a proper name:
+"Jalgaon Railway Station", "D-Mart Jalgaon", "GCE Jalgaon", "Eiffel Tower",
+any place with a proper noun name, any address, any coordinates
+
+Return this exact JSON structure:
 {{
-    "intent_type": "navigate|route_search|multi_stop|nearby_search|traffic_query|preference_set|unknown",
+    "intent_type": "navigate|route_search|multi_stop|nearby_search|traffic_query|unknown",
     "confidence": <0.0-1.0>,
     "origin": {{
-        "text": "<location text or 'current location' if not specified>",
-        "type": "address|place|coordinates|current_location"
+        "text": "<location text or 'current_location' if not stated>",
+        "resolve_type": "current_location|geocode|nearby_search",
+        "place_type": "<only if resolve_type=nearby_search, e.g. 'atm'>"
     }},
     "destination": {{
         "text": "<destination text>",
-        "type": "address|place|coordinates"
+        "resolve_type": "geocode|nearby_search",
+        "place_type": "<only if resolve_type=nearby_search>"
     }},
     "waypoints": [
         {{
             "text": "<waypoint text>",
-            "type": "address|place|coordinates",
+            "resolve_type": "geocode|nearby_search",
+            "place_type": "<only if resolve_type=nearby_search, e.g. 'atm'>",
             "order": <1, 2, 3...>
         }}
     ],
     "preferences": {{
-        "route_type": "fastest|shortest|balanced|scenic",
-        "avoid_highways": <true|false>,
-        "avoid_tolls": <true|false>,
-        "avoid_traffic": <true|false>,
-        "arrive_by": "<time if specified>",
-        "depart_at": "<time if specified>"
-    }},
-    "entities": {{
-        "time_mentions": ["<any time references>"],
-        "location_mentions": ["<all location mentions>"]
+        "route_type": "fastest|shortest|balanced",
+        "avoid_highways": false,
+        "avoid_tolls": false,
+        "avoid_traffic": false
     }}
 }}
 
-Important:
-- If origin is not specified, assume "current location"
-- Use "unknown" intent_type only if you cannot determine the user's intent
-- Confidence should reflect how certain you are about the parsing
-- Extract all waypoints in order of mention
-- Identify preferences like "fastest route", "avoid highways", etc.
+Examples:
+- "go to Jalgaon Railway Station" → destination resolve_type="geocode"
+- "go to ATM" → destination resolve_type="nearby_search", place_type="atm"
+- "go to jalgaon railway station via ATM" →
+    destination resolve_type="geocode",
+    waypoints[0] resolve_type="nearby_search" place_type="atm"
+- "find nearest hospital" → destination resolve_type="nearby_search", place_type="hospital"
 
-Respond with valid JSON only."""
+Respond with valid JSON only. No markdown, no explanation."""
 
     return prompt
 

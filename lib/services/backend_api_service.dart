@@ -37,6 +37,25 @@ class BackendApiService {
     return _requestWithFailover(path: path, method: 'DELETE');
   }
 
+  /// Pre-cache OSM road graph for [lat]/[lng] on the server (async by default).
+  ///
+  /// Fire-and-forget after GPS fix so routing stays fast; failures are ignored.
+  Future<void> warmRoadGraphForDeviceLocation({
+    required double lat,
+    required double lng,
+    bool async = true,
+  }) async {
+    try {
+      await post('/graph/warm', {
+        'lat': lat,
+        'lng': lng,
+        'async': async,
+      });
+    } catch (_) {
+      // Best-effort; server can still build graphs on first /route/plan.
+    }
+  }
+
   Future<bool> pingHealth() async {
     const healthPaths = ['/health', '/api/health'];
 
@@ -135,7 +154,8 @@ class BackendApiService {
   bool _isNetworkFailure(DioException error) {
     return error.type == DioExceptionType.connectionError ||
         error.type == DioExceptionType.connectionTimeout ||
-        error.type == DioExceptionType.receiveTimeout;
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout;
   }
 
   static List<String> _buildBaseUrlCandidates(String configuredUrl) {

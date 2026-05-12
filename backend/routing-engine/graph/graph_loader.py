@@ -110,11 +110,10 @@ class GraphLoader:
                 return graph
         
         # Download from OSM
+        # Note: simplify=True is the default in graph_from_place; do NOT call
+        # ox.simplify_graph() separately — it was removed in OSMnx >= 2.0.
         print(f"Downloading road network for {city_name}...")
-        graph = ox.graph_from_place(city_name, network_type=network_type)
-        
-        # Simplify the graph
-        graph = ox.simplify_graph(graph)
+        graph = ox.graph_from_place(city_name, network_type=network_type, simplify=True)
         
         # Cache the graph
         self._save_to_cache(graph, cached_path)

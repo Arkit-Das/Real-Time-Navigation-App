@@ -43,6 +43,12 @@ def create_app(config_name: str | None = None) -> Flask:
     
     # Register error handlers
     _register_error_handlers(app)
+
+    from app.services.traffic_poller import start_traffic_poller
+    from app.services.graph_warmup import warm_graph_for_city
+
+    start_traffic_poller(os.getenv("GOOGLE_MAPS_API_KEY", ""))
+    warm_graph_for_city("Jalgaon, Maharashtra, India")
     
     app.logger.info(f"RTNAi API Server initialized in {config_name or 'development'} mode")
     

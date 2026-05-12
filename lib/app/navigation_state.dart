@@ -11,6 +11,17 @@ enum NavigationFlowState {
   error,
 }
 
+/// Sentinel wrapper used by [NavigationSession.copyWith] so that callers can
+/// explicitly set a nullable field to [null] (rather than meaning "keep the
+/// current value", which is what the normal `??` pattern gives you).
+///
+/// Usage: `copyWith(routePlan: NullableVal(myPlan))` to set a value, or
+///        `copyWith(routePlan: const NullableVal(null))` to clear it.
+class NullableVal<T> {
+  const NullableVal(this.value);
+  final T value;
+}
+
 class NavigationSession {
   const NavigationSession({
     required this.id,
@@ -38,14 +49,20 @@ class NavigationSession {
   final int selectedRouteIndex;
   final String? lastError;
 
+  /// Creates a copy with updated fields.
+  ///
+  /// Nullable fields ([routePlan], [assistantPlan], [selectedLat],
+  /// [selectedLng], [lastError]) use [NullableVal] wrappers so that callers
+  /// can pass an explicit [null] to *clear* the field. Passing nothing keeps
+  /// the existing value. Non-nullable fields keep using the standard `??` pattern.
   NavigationSession copyWith({
     String? transcript,
     String? destination,
-    double? selectedLat,
-    double? selectedLng,
+    NullableVal<double?>? selectedLat,
+    NullableVal<double?>? selectedLng,
     List<String>? stops,
-    RoutePlanModel? routePlan,
-    AssistantPlanModel? assistantPlan,
+    NullableVal<RoutePlanModel?>? routePlan,
+    NullableVal<AssistantPlanModel?>? assistantPlan,
     int? selectedRouteIndex,
     String? lastError,
   }) {
@@ -54,15 +71,39 @@ class NavigationSession {
       source: source,
       transcript: transcript ?? this.transcript,
       destination: destination ?? this.destination,
-      selectedLat: selectedLat ?? this.selectedLat,
-      selectedLng: selectedLng ?? this.selectedLng,
+      selectedLat: selectedLat != null ? selectedLat.value : this.selectedLat,
+      selectedLng: selectedLng != null ? selectedLng.value : this.selectedLng,
       stops: stops ?? this.stops,
-      routePlan: routePlan ?? this.routePlan,
-      assistantPlan: assistantPlan ?? this.assistantPlan,
+      routePlan: routePlan != null ? routePlan.value : this.routePlan,
+      assistantPlan:
+          assistantPlan != null ? assistantPlan.value : this.assistantPlan,
       selectedRouteIndex: selectedRouteIndex ?? this.selectedRouteIndex,
       lastError: lastError,
     );
   }
+
+  // ── Convenience helpers so call-sites stay readable ──────────────────────
+
+  NavigationSession clearRoutePlan() => copyWith(
+        routePlan: const NullableVal(null),
+        assistantPlan: const NullableVal(null),
+      );
+
+  NavigationSession withRoutePlan(
+    RoutePlanModel plan, {
+    required String destination,
+    required double selectedLat,
+    required double selectedLng,
+    int selectedRouteIndex = 0,
+  }) =>
+      copyWith(
+        destination: destination,
+        selectedLat: NullableVal(selectedLat),
+        selectedLng: NullableVal(selectedLng),
+        routePlan: NullableVal(plan),
+        selectedRouteIndex: selectedRouteIndex,
+        lastError: null,
+      );
 }
 
 class RoutePreviewData {

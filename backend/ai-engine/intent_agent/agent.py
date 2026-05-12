@@ -274,15 +274,41 @@ class NavigationIntentAgent:
         """Parse LLM response into ParsedIntent."""
         try:
             data = json.loads(response)
-            
             intent_type = IntentType(data.get('intent_type', 'unknown'))
-            
+
+            # Defensive validation: if LLM returned obvious placeholders or
+            # failed to extract explicit entities (e.g., destination == "destination"),
+            # treat as low-confidence so calling code falls back to rule-based parser.
+            dest = data.get('destination')
+            waypoints = data.get('waypoints', []) or []
+            confidence = float(data.get('confidence', 0.5) or 0.0)
+
+            # Normalize simple placeholder checks
+            bad_dest = False
+            if isinstance(dest, str):
+                if dest.strip().lower() in ('destination', 'unknown', 'place'):
+                    bad_dest = True
+            elif isinstance(dest, dict):
+                text_val = str(dest.get('text') or dest.get('name') or '').strip().lower()
+                if text_val in ('destination', 'unknown', 'place', ''):
+                    bad_dest = True
+            elif dest is None:
+                bad_dest = True
+
+            # If user text contains indicators of via/waypoints but LLM found none,
+            # downgrade confidence.
+            if (' via ' in original_text.lower() or ' through ' in original_text.lower()) and not waypoints:
+                confidence = min(confidence, 0.2)
+
+            if bad_dest:
+                confidence = min(confidence, 0.2)
+
             return ParsedIntent(
                 intent_type=intent_type,
-                confidence=data.get('confidence', 0.5),
+                confidence=confidence,
                 origin=data.get('origin'),
                 destination=data.get('destination'),
-                waypoints=data.get('waypoints', []),
+                waypoints=waypoints,
                 preferences=data.get('preferences', {}),
                 raw_text=original_text,
                 entities=data.get('entities', {}),

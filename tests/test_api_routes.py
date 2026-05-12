@@ -45,6 +45,18 @@ class TestHealthEndpoint:
         assert data["service"] == "rtnai-mobile-compat"
 
 
+class TestGraphWarmEndpoint:
+    def test_graph_warm_async_accepted(self, client):
+        response = client.post(
+            "/graph/warm",
+            data=json.dumps({"lat": 21.0077, "lng": 75.5626}),
+            content_type="application/json",
+        )
+        assert response.status_code == 202
+        data = json.loads(response.data)
+        assert data.get("status") == "accepted"
+
+
 class TestMapEndpoints:
     """Tests for geocoding and map helper endpoints."""
 
@@ -134,7 +146,7 @@ class TestAssistantEndpoints:
             data=json.dumps(
                 {
                     "input": "From station to d-mart via bus stand",
-                    "source": "current_location",
+                    "source": "21.0047,75.5619",
                 }
             ),
             content_type="application/json",
@@ -142,8 +154,11 @@ class TestAssistantEndpoints:
 
         assert response.status_code == 200
         data = json.loads(response.data)
-        assert "final_route_order" in data
-        assert len(data["final_route_order"]) >= 2
+        assert data.get("module") == "navigation_assistant"
+        assert "destination" in data
+        route = data.get("route") or {}
+        assert "options" in route
+        assert len(route["options"]) >= 1
 
     def test_assistant_chat_success(self, client):
         response = client.post(

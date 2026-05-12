@@ -12,6 +12,10 @@ import 'package:navigate/services/map_service.dart';
 import 'package:navigate/services/routing_service.dart';
 import 'package:navigate/services/saved_locations_service.dart';
 
+// Re-export so controller code can use NullableVal without a separate import.
+// ignore: unused_import
+export 'package:navigate/app/navigation_state.dart' show NavigationFlowState;
+
 class NavigationController extends ChangeNotifier {
   NavigationController({
     RoutingService? routingService,
@@ -91,6 +95,16 @@ class NavigationController extends ChangeNotifier {
       source: _sourceLabel.isEmpty ? 'Current location' : _sourceLabel,
     );
     _startBackendHealthTicker();
+    if (_backendConnected &&
+        _currentLat != null &&
+        _currentLng != null) {
+      Future<void>.microtask(() async {
+        await _backendApiService.warmRoadGraphForDeviceLocation(
+          lat: _currentLat!,
+          lng: _currentLng!,
+        );
+      });
+    }
     _emit(NavigationFlowState.idle);
   }
 
@@ -107,6 +121,16 @@ class NavigationController extends ChangeNotifier {
         debugPrint(
           'Backend connectivity changed: ${_backendConnected ? 'connected' : 'offline'}',
         );
+        if (connected &&
+            _currentLat != null &&
+            _currentLng != null) {
+          Future<void>.microtask(() async {
+            await _backendApiService.warmRoadGraphForDeviceLocation(
+              lat: _currentLat!,
+              lng: _currentLng!,
+            );
+          });
+        }
         if (!silent) {
           notifyListeners();
         }
@@ -204,12 +228,13 @@ class NavigationController extends ChangeNotifier {
             source: _sourceLabel.isEmpty ? 'Current location' : _sourceLabel,
           );
 
+      // Clear any stale route/assistant plan before we start computing a new one.
       _session = currentSession.copyWith(
         destination: place.formattedAddress,
-        selectedLat: place.lat,
-        selectedLng: place.lng,
-        routePlan: null,
-        assistantPlan: null,
+        selectedLat: NullableVal(place.lat),
+        selectedLng: NullableVal(place.lng),
+        routePlan: const NullableVal(null),
+        assistantPlan: const NullableVal(null),
         lastError: null,
       );
 
@@ -230,9 +255,9 @@ class NavigationController extends ChangeNotifier {
 
       _session = _session!.copyWith(
         destination: place.formattedAddress,
-        selectedLat: place.lat,
-        selectedLng: place.lng,
-        routePlan: routePlan,
+        selectedLat: NullableVal(place.lat),
+        selectedLng: NullableVal(place.lng),
+        routePlan: NullableVal(routePlan),
         selectedRouteIndex: 0,
         lastError: null,
       );
@@ -296,6 +321,8 @@ class NavigationController extends ChangeNotifier {
       final assistantPlan = await _assistantService.generatePlan(
         input: input,
         source: _session!.source,
+        deviceLat: _currentLat,
+        deviceLng: _currentLng,
       );
 
       final destination = assistantPlan.destination;
@@ -316,8 +343,8 @@ class NavigationController extends ChangeNotifier {
         transcript: input,
         destination: destination,
         stops: stops,
-        routePlan: routePlan,
-        assistantPlan: assistantPlan,
+        routePlan: NullableVal(routePlan),
+        assistantPlan: NullableVal(assistantPlan),
         selectedRouteIndex: 0,
         lastError: null,
       );
@@ -457,8 +484,10 @@ class NavigationController extends ChangeNotifier {
 
     _session = currentSession.copyWith(
       destination: location.name,
-      selectedLat: location.lat,
-      selectedLng: location.lng,
+      selectedLat: NullableVal(location.lat),
+      selectedLng: NullableVal(location.lng),
+      routePlan: const NullableVal(null),
+      assistantPlan: const NullableVal(null),
       lastError: null,
     );
 

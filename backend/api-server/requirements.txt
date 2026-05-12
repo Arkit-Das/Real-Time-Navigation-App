@@ -17,6 +17,7 @@ pydantic>=2.5.0
 
 # HTTP Client
 requests>=2.31.0
+polyline>=2.0.0
 
 # Utilities
 python-dotenv>=1.0.0

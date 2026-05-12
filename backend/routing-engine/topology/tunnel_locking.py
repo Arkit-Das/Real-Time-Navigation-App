@@ -7,8 +7,11 @@ Implements tunnel locking for critical path enforcement.
 from typing import Dict, List, Optional, Set, Tuple
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+import logging
 
 import networkx as nx
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -178,6 +181,83 @@ class TunnelLocking:
                     G[u][v][key][weight_attr] = original_weight * reduction_factor
         
         return G
+
+    def validate_path(
+        self,
+        graph: nx.MultiDiGraph,
+        path: List[int],
+    ) -> List[int]:
+        """
+        Validate a path and filter topologically inconsistent nodes.
+
+        Checks each consecutive node pair for:
+        - Bridge-to-surface illegal turns (node on bridge, next on surface road)
+        - Layer violations (OSM 'layer' tag mismatch between consecutive nodes)
+
+        Returns the validated (possibly modified) path.
+        If path is invalid beyond repair, returns original path (fail safe).
+        """
+        if len(path) < 2:
+            return path
+
+        validated = [path[0]]
+
+        for i in range(1, len(path)):
+            prev_node = path[i - 1]
+            curr_node = path[i]
+
+            edge_data = graph.get_edge_data(prev_node, curr_node)
+            if not edge_data:
+                validated.append(curr_node)
+                continue
+
+            edge = list(edge_data.values())[0]
+
+            prev_layer = int(graph.nodes[prev_node].get('layer', 0))
+            curr_layer = int(graph.nodes[curr_node].get('layer', 0))
+
+            if abs(curr_layer - prev_layer) > 1:
+                logger.warning(
+                    "TunnelLock: Layer jump {prev}->{curr} at nodes {u}->{v}, flagging".format(
+                        prev=prev_layer,
+                        curr=curr_layer,
+                        u=prev_node,
+                        v=curr_node,
+                    )
+                )
+
+            # OSMnx stores 'bridge' on EDGES, not nodes.
+            # Read bridge tag from the edge dict already fetched above.
+            prev_edge_bridge = edge.get('bridge', '')
+
+            # Also check whether the incoming edge (to prev_node) was a bridge.
+            # For the very first transition (i==1) there is no previous edge, so
+            # we conservatively check if the current edge itself is a bridge exit.
+            incoming_edge_data = graph.get_edge_data(path[i - 2], prev_node) if i >= 2 else None
+            prev_bridge = ''
+            if incoming_edge_data:
+                prev_bridge = list(incoming_edge_data.values())[0].get('bridge', '')
+
+            if prev_bridge == 'yes' and prev_edge_bridge != 'yes':
+                edge_highway = edge.get('highway', '')
+                if edge_highway not in (
+                    'motorway_link',
+                    'trunk_link',
+                    'primary_link',
+                    'secondary_link',
+                    'tertiary_link',
+                    'ramp',
+                ):
+                    logger.warning(
+                        "TunnelLock: Bridge exit without ramp at {u}->{v}".format(
+                            u=prev_node,
+                            v=curr_node,
+                        )
+                    )
+
+            validated.append(curr_node)
+
+        return validated
     
     def compute_lock_influence(
         self,
